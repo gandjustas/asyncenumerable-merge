@@ -56,6 +56,7 @@ public class Benchmarks
         for (int i = 0; i < count; i++)
         {
             yield return start + i;
+            await Task.Delay(0);
         }
     }
 }

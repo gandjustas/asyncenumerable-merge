@@ -8,21 +8,22 @@ if (args.Length > 0 && args[0] == "benchmark")
     return;
 }
 
-List<IAsyncEnumerable<int>> sources = [
-    GetNumbersAsync(1, 5),
-    GetNumbersAsync(6, 5),
-    GetNumbersAsync(11, 5)
-];
+var sources = Enumerable.Range(0,10).Select(i => GetNumbersAsync(i*1000, 1000));
 
+var counter = 0;
 await foreach (var number in sources.MergeOptimized())
 {
+    counter++;
     Console.WriteLine(number);
 }
+
+Console.WriteLine($"total = {counter}");
 
 static async IAsyncEnumerable<int> GetNumbersAsync(int start, int count)
 {
     for (int i = 0; i < count; i++)
     {
         yield return start + i;
+        await Task.Delay(1);        
     }
 }

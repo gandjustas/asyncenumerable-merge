@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Threading.Channels;
 
 namespace System.Linq.Async;
 
@@ -68,6 +70,8 @@ public static class AsyncEnumerableExtensions
     {
         List<IAsyncEnumerator<T>>? enumerators = null;
         List<Task<bool>>? tasks = null;
+        TaskCompletionSource<bool> tcs = new(); // Never completes
+        Task<bool>[]? tasksToWait = null;
 
         try
         {
@@ -98,37 +102,56 @@ public static class AsyncEnumerableExtensions
             {
                 Debug.Assert(enumerators is not null);
                 Debug.Assert(tasks is not null);
-                var completedTask = await Task.WhenAny(tasks).ConfigureAwait(false);
-                var index = tasks.IndexOf(completedTask);
-                var enumerator = enumerators[index];
-
-                if (completedTask.Result)
+                if (tasksToWait is null)
                 {
-                    while (true)
-                    {
-                        yield return enumerator.Current;
-                        var moveNext = enumerator.MoveNextAsync();
-                        if (!moveNext.IsCompleted)
-                        {
-                            // Need to wait for next element
-                            tasks[index] = moveNext.AsTask();
-                            break;
-                        }
-
-                        if (!await moveNext)
-                        {
-                            // This enumerator is done, remove it
-                            tasks.RemoveAt(index);
-                            enumerators.RemoveAt(index);
-                            break;
-                        }
-                    }
+                    tasksToWait = tasks.ToArray();
                 }
                 else
                 {
-                    // This enumerator is done, remove it
-                    tasks.RemoveAt(index);
-                    enumerators.RemoveAt(index);
+                    for (int i = 0; i < tasks.Count; i++)
+                    {
+                        tasksToWait[i] = tasks[i];
+                    }
+                    for (int i = tasks.Count; i < tasksToWait.Length; i++)
+                    {
+                        tasksToWait[i] = tcs.Task;
+                    }
+                }
+
+                await Task.Factory.ContinueWhenAny(tasksToWait, t => { }, cancellationToken).ConfigureAwait(false);
+                foreach (var completedTask in tasksToWait.Where(t => t.IsCompleted))
+                {
+                    var index = tasks.IndexOf(completedTask);
+                    var enumerator = enumerators[index];
+
+                    if (completedTask.Result)
+                    {
+                        while (true)
+                        {
+                            yield return enumerator.Current;
+                            var moveNext = enumerator.MoveNextAsync();
+                            if (!moveNext.IsCompleted)
+                            {
+                                // Need to wait for next element
+                                tasks[index] = moveNext.AsTask();
+                                break;
+                            }
+
+                            if (!moveNext.Result)
+                            {
+                                // This enumerator is done, remove it
+                                tasks.RemoveAt(index);
+                                enumerators.RemoveAt(index);
+                                break;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // This enumerator is done, remove it
+                        tasks.RemoveAt(index);
+                        enumerators.RemoveAt(index);
+                    }
                 }
             }
         }

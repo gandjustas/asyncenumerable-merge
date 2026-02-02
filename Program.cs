@@ -5,13 +5,14 @@ if (args.Length > 0 && args[0] == "benchmark")
 {
     // Run benchmark
     BenchmarkDotNet.Running.BenchmarkRunner.Run<Benchmarks>();
+    BenchmarkDotNet.Running.BenchmarkRunner.Run<AsyncBenchmarks>();
     return;
 }
 
 var sources = Enumerable.Range(0,10).Select(i => GetNumbersAsync(i*1000, 1000));
 
 var counter = 0;
-await foreach (var number in sources.MergeOptimized())
+await foreach (var number in sources.MergeAsync())
 {
     counter++;
     Console.WriteLine(number);

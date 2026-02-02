@@ -12,7 +12,7 @@ public class Benchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _sources =  Enumerable.Range(0, SourceCount).Select(i => CreateAsyncEnumerable(i * ItemsPerSource, ItemsPerSource));
+        _sources = Enumerable.Range(0, SourceCount).Select(i => CreateAsyncEnumerable(i * ItemsPerSource, ItemsPerSource));
     }
 
     [Benchmark(Baseline = true)]
@@ -51,12 +51,81 @@ public class Benchmarks
         return sum;
     }
 
+    [Benchmark]
+    public async Task<int> MergeMicrosoft()
+    {
+        var sum = 0;
+        await foreach (var item in _sources.MergeAsync())
+        {
+            sum += item;
+        }
+        return sum;
+    }
+
     private static async IAsyncEnumerable<int> CreateAsyncEnumerable(int start, int count)
     {
         for (int i = 0; i < count; i++)
         {
             yield return start + i;
             await Task.Delay(0);
+        }
+    }
+}
+
+
+[SimpleJob]
+[MemoryDiagnoser]
+public class AsyncBenchmarks
+{
+    private IEnumerable<IAsyncEnumerable<int>> _sources = null!;
+    private const int SourceCount = 100;
+    private const int ItemsPerSource = 100;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _sources = Enumerable.Range(0, SourceCount).Select(i => CreateAsyncEnumerable(i * ItemsPerSource, ItemsPerSource));
+    }
+
+    [Benchmark]
+    public async Task<int> MergeNaive()
+    {
+        var sum = 0;
+        await foreach (var item in _sources.MergeNaive())
+        {
+            sum += item;
+        }
+        return sum;
+    }
+
+    [Benchmark]
+    public async Task<int> MergeOptimized()
+    {
+        var sum = 0;
+        await foreach (var item in _sources.MergeOptimized())
+        {
+            sum += item;
+        }
+        return sum;
+    }
+
+    [Benchmark(Baseline = true)]
+    public async Task<int> MergeMicrosoft()
+    {
+        var sum = 0;
+        await foreach (var item in _sources.MergeAsync())
+        {
+            sum += item;
+        }
+        return sum;
+    }
+
+    private static async IAsyncEnumerable<int> CreateAsyncEnumerable(int start, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            yield return start + i;
+            await Task.Delay(1);
         }
     }
 }

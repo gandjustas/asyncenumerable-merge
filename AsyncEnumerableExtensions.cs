@@ -78,21 +78,22 @@ public static class AsyncEnumerableExtensions
             foreach (var source in sources)
             {
                 var enumerator = source.GetAsyncEnumerator(cancellationToken);
-                var moveNext = enumerator.MoveNextAsync();
-                while (moveNext.IsCompleted)
+                while (true)
                 {
+                    var moveNext = enumerator.MoveNextAsync();
+                    if (!moveNext.IsCompleted)
+                    {
+                        enumerators ??= [];
+                        enumerators.Add(enumerator);
+                        tasks ??= [];
+                        tasks.Add(moveNext.AsTask());
+                        break;
+                    }
+
                     if (!moveNext.Result) break;
-                    yield return enumerator.Current;
-                    moveNext = enumerator.MoveNextAsync();
+                    yield return enumerator.Current;                    
                 }
 
-                if (!moveNext.IsCompleted)
-                {
-                    enumerators ??= [];
-                    enumerators.Add(enumerator);
-                    tasks ??= [];
-                    tasks.Add(moveNext.AsTask());
-                }
             }
 
 
@@ -103,7 +104,7 @@ public static class AsyncEnumerableExtensions
                 Debug.Assert(tasks is not null);
                 if (tasksToWait is null)
                 {
-                    tasksToWait = tasks.ToArray();
+                    tasksToWait = [.. tasks];
                 }
                 else
                 {
@@ -204,7 +205,7 @@ public static class AsyncEnumerableExtensions
     /// Runs after task completes in any fashion (success, cancellation, faulting) and ensures the channel writer is
     /// always completed.  If the task faults then the exception from that task will be used to complete the channel
     /// </summary>
-    public static void CompletesChannel<T>(this Task task, Channel<T> channel)
+    private static void CompletesChannel<T>(this Task task, Channel<T> channel)
     {
         // Note: using `Complete(task.Exception)` is always fine.  Exception is only produced in the case of
         // faulting. it is null otherwise.
@@ -212,4 +213,5 @@ public static class AsyncEnumerableExtensions
             static (task, channel) => ((Channel<T>)channel!).Writer.Complete(task.Exception),
             channel, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
+
 }

@@ -12,7 +12,7 @@ public static class AsyncEnumerableExtensions
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         List<IAsyncEnumerator<T>> enumerators = [];
-        List<Task<IAsyncEnumerator<T>>> tasks = [];
+        List<Task<bool>> tasks = [];
         List<CancellationTokenSource> cancellationTokens = [];
 
         try
@@ -22,19 +22,20 @@ public static class AsyncEnumerableExtensions
             {
                 var enumerator = source.GetAsyncEnumerator(cancellationToken);
                 enumerators.Add(enumerator);
-                tasks.Add(Task.FromResult(enumerator));
+                tasks.Add(enumerator.MoveNextAsync().AsTask());
             }
 
             // Process results as they become available
             while (tasks.Count > 0)
             {
                 var completedTask = await Task.WhenAny(tasks).ConfigureAwait(false);
-                var enumerator = await completedTask.ConfigureAwait(false);
                 var index = tasks.IndexOf(completedTask);
+                var enumerator = enumerators[index];
 
-                if (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                if (await completedTask)
                 {
                     yield return enumerator.Current;
+                    tasks[index] = enumerator.MoveNextAsync().AsTask();
                 }
                 else
                 {

@@ -7,7 +7,7 @@ public class Benchmarks
 {
     private IEnumerable<IAsyncEnumerable<int>> _sources = null!;
     private const int SourceCount = 10;
-    private const int ItemsPerSource = 10000;
+    private const int ItemsPerSource = 1000;
 
     [GlobalSetup]
     public void Setup()
@@ -34,6 +34,17 @@ public class Benchmarks
     {
         var sum = 0;
         await foreach (var item in _sources.MergeNaive())
+        {
+            sum += item;
+        }
+        return sum;
+    }
+
+    [Benchmark]
+    public async Task<int> MergeOptimized()
+    {
+        var sum = 0;
+        await foreach (var item in _sources.MergeOptimized())
         {
             sum += item;
         }

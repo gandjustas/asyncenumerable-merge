@@ -14,7 +14,7 @@ List<IAsyncEnumerable<int>> sources = [
     GetNumbersAsync(11, 5)
 ];
 
-await foreach (var number in sources.MergeNaive())
+await foreach (var number in sources.MergeOptimized())
 {
     Console.WriteLine(number);
 }

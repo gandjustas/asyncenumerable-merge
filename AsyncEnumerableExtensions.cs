@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace System.Linq.Async;
 
 public static class AsyncEnumerableExtensions
@@ -13,7 +15,6 @@ public static class AsyncEnumerableExtensions
     {
         List<IAsyncEnumerator<T>> enumerators = [];
         List<Task<bool>> tasks = [];
-        List<CancellationTokenSource> cancellationTokens = [];
 
         try
         {
@@ -51,6 +52,95 @@ public static class AsyncEnumerableExtensions
             foreach (var enumerator in enumerators)
             {
                 await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+
+    public static IAsyncEnumerable<T> MergeOptimized<T>(this IEnumerable<IAsyncEnumerable<T>> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        return MergeOptimizedInternal(sources);
+    }
+
+    private static async IAsyncEnumerable<T> MergeOptimizedInternal<T>(IEnumerable<IAsyncEnumerable<T>> sources,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        List<IAsyncEnumerator<T>>? enumerators = null;
+        List<Task<bool>>? tasks = null;
+
+        try
+        {
+            // Start all enumerators
+            foreach (var source in sources)
+            {
+                var enumerator = source.GetAsyncEnumerator(cancellationToken);
+                var moveNext = enumerator.MoveNextAsync();
+                while (moveNext.IsCompleted)
+                {
+                    if (!moveNext.Result) break;
+                    yield return enumerator.Current;
+                    moveNext = enumerator.MoveNextAsync();
+                }
+
+                if (!moveNext.IsCompleted)
+                {
+                    enumerators ??= [];
+                    enumerators.Add(enumerator);
+                    tasks ??= [];
+                    tasks.Add(moveNext.AsTask());
+                }
+            }
+
+
+            // Process results as they become available
+            while (tasks?.Count > 0)
+            {
+                Debug.Assert(enumerators is not null);
+                Debug.Assert(tasks is not null);
+                var completedTask = await Task.WhenAny(tasks).ConfigureAwait(false);
+                var index = tasks.IndexOf(completedTask);
+                var enumerator = enumerators[index];
+
+                if (completedTask.Result)
+                {
+                    while (true)
+                    {
+                        yield return enumerator.Current;
+                        var moveNext = enumerator.MoveNextAsync();
+                        if (!moveNext.IsCompleted)
+                        {
+                            // Need to wait for next element
+                            tasks[index] = moveNext.AsTask();
+                            break;
+                        }
+
+                        if (!await moveNext)
+                        {
+                            // This enumerator is done, remove it
+                            tasks.RemoveAt(index);
+                            enumerators.RemoveAt(index);
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    // This enumerator is done, remove it
+                    tasks.RemoveAt(index);
+                    enumerators.RemoveAt(index);
+                }
+            }
+        }
+        finally
+        {
+            if (enumerators is not null)
+            {
+                // Clean up all enumerators
+                foreach (var enumerator in enumerators)
+                {
+                    await enumerator.DisposeAsync().ConfigureAwait(false);
+                }
             }
         }
     }
